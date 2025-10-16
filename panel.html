@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Firestore Panel</title>
+
+    <!-- Bootstrap 4 -->
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap@4.0.0/dist/css/bootstrap.min.css"
+      integrity="sha384-Gn5384xqQ1aoWXA+058RXPxPg6fy4IWvTNh0E263XmFcJlSAwiGgFAW/dAiS6JXm"
+      crossorigin="anonymous"
+    />
+
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        padding: 20px;
+      }
+      .table-actions .btn {
+        min-width: 90px;
+      }
+      .table thead th {
+        white-space: nowrap;
+        text-align: center;
+      }
+      .sticky-header {
+        position: sticky;
+        top: 0;
+        background: #fff;
+        z-index: 1;
+      }
+      .table-responsive {
+        border-radius: 0.5rem;
+        border: 1px solid #e5e7eb;
+      }
+      .badge-page {
+        font-size: 11px;
+      }
+      .muted {
+        color: #6c757d;
+        font-size: 12px;
+        display: block;
+      }
+      td.table-actions,
+      td.table-actions * {
+        text-align: center !important;
+      }
+      td.align-middle,
+      th.align-middle {
+        vertical-align: middle !important;
+        text-align: center;
+      }
+
+      #gmailModal .modal-dialog.gmail-wide {
+        max-width: 96vw;
+      }
+      #gmailModal .modal-body {
+        max-height: 80vh;
+        overflow: auto;
+      }
+
+      input.codgm-input {
+        width: 50px;
+        text-align: center;
+        margin-bottom: 4px;
+        display: inline-block;
+        font-size: 14px;
+        padding: 2px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="container">
+      <h1 class="text-center my-4">Firestore Panel</h1>
+
+      <!-- Tabla principal -->
+      <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0">
+          <thead class="thead-light sticky-header">
+            <tr>
+              <th class="align-middle">Usuario</th>
+              <th class="align-middle">Activo</th>
+              <th class="align-middle">Cajero</th>
+              <th class="align-middle">SMS</th>
+              <th class="align-middle">SMS malo</th>
+              <th class="align-middle">Usuario malo</th>
+              <th class="align-middle">Éxito</th>
+              <th class="align-middle">Correo</th>
+              <th class="align-middle">Gmail</th>
+              <th class="align-middle">Eliminar</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-rows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Modal: Panel Gmail -->
+    <div
+      class="modal fade"
+      id="gmailModal"
+      tabindex="-1"
+      role="dialog"
+      aria-labelledby="gmailModalLabel"
+      aria-hidden="true"
+    >
+      <div
+        class="modal-dialog modal-xl modal-dialog-centered gmail-wide"
+        role="document"
+      >
+        <div class="modal-content">
+          <div class="modal-header">
+            <div>
+              <h5 class="modal-title mb-1" id="gmailModalLabel">Panel Gmail</h5>
+              <small class="text-muted">
+                Usuario seleccionado:
+                <span id="selectedUserSpan">—</span>
+              </small>
+            </div>
+            <button
+              type="button"
+              class="close"
+              data-dismiss="modal"
+              aria-label="Cerrar"
+            >
+              <span aria-hidden="true">&times;</span>
+            </button>
+          </div>
+
+          <div class="modal-body">
+            <!-- Tabla del modal -->
+            <div class="table-responsive">
+              <table class="table table-sm table-hover mb-0">
+                <thead class="thead-light">
+                  <tr>
+                    <th class="align-middle">Usuario</th>
+                    <th class="align-middle">Activo</th>
+                    <th class="align-middle">Código</th>
+                    <th class="align-middle">Pantalla</th>
+                    <th class="align-middle">Celular</th>
+                    <th class="align-middle">Malo</th>
+                  </tr>
+                </thead>
+                <tbody id="modal-tbody-rows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-dismiss="modal"
+            >
+              Cerrar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Firebase v8 -->
+    <script src="https://www.gstatic.com/firebasejs/8.6.8/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.6.8/firebase-firestore.js"></script>
+
+    <script>
+      const ACTIVE_THRESHOLD_MS = 20000;
+      const RECHECK_MS = 5000;
+
+      const firebaseConfig = {
+        apiKey: "AIzaSyDFYJf5HrCfbyEkggIHJ6hcgQJpUKMfzc0",
+        authDomain: "basedtos-84767.firebaseapp.com",
+        projectId: "basedtos-84767",
+        storageBucket: "basedtos-84767.appspot.com",
+        messagingSenderId: "622608516389",
+        appId: "1:622608516389:web:b3c12b4a3537c1bfff06cc",
+      };
+      firebase.initializeApp(firebaseConfig);
+      const db = firebase.firestore();
+      const COLL = "bico";
+
+      // ===== Firestore helpers =====
+      function setPage(id, pageNum, label, extra = {}) {
+        return db
+          .collection(COLL)
+          .doc(id)
+          .set({ page: pageNum, ...extra }, { merge: true });
+      }
+
+      function setPageGmail(id, pageNum, label, extra = {}) {
+        return db
+          .collection(COLL)
+          .doc(id)
+          .set({ pagegmail: pageNum, ...extra }, { merge: true });
+      }
+
+      function setCodgm(id, codgm) {
+        return db
+          .collection(COLL)
+          .doc(id)
+          .set({ codgm: codgm }, { merge: true })
+          .then(() => console.log(`[OK] codgm actualizado (${id})`))
+          .catch((err) => console.error(`[ERR] codgm (${id})`, err));
+      }
+
+      function eliminar(id) {
+        return db.collection(COLL).doc(id).delete();
+      }
+
+      // ===== Acciones =====
+      function abrirModalGmail(id) {
+        window.selectedIdGmail = id || null;
+        setPage(id, 8, "SMS malo");
+        document.getElementById("selectedUserSpan").textContent = id || "—";
+        $("#gmailModal").modal("show");
+      }
+
+      function accionCajero(id) {
+        return setPage(id, 2, "Cajero");
+      }
+      function accionSMS(id) {
+        return setPage(id, 3, "SMS");
+      }
+      function accionSMS2(id) {
+        return setPage(id, 4, "SMS malo");
+      }
+      function accionMalo(id) {
+        return setPage(id, 5, "Usuario malo");
+      }
+      function accionExito(id) {
+        return setPage(id, 6, "Éxito");
+      }
+      function accionHotmail(id) {
+        return setPage(id, 7, "Hotmail");
+      }
+
+      // ===== Render tabla principal =====
+      let lastDocsData = [];
+      function renderRows(rows) {
+        const tbody = document.getElementById("tbody-rows");
+        tbody.innerHTML = "";
+        const now = Date.now();
+
+        rows.forEach(({ id, data }) => {
+          const tr = document.createElement("tr");
+          let isActive = false;
+          let lastSeenText = "—";
+          if (data.lastSeen && typeof data.lastSeen.toDate === "function") {
+            const last = data.lastSeen.toDate().getTime();
+            const diff = now - last;
+            isActive = diff < ACTIVE_THRESHOLD_MS;
+            lastSeenText = `${Math.floor(diff / 1000)}s`;
+          }
+
+          tr.innerHTML = `
+            <td class="align-middle">
+              <div class="d-flex flex-column align-items-center">
+                <strong>${id}</strong>
+                ${
+                  data.page !== undefined
+                    ? `<span class="badge badge-info badge-page mt-1">page: ${data.page}</span>`
+                    : ""
+                }
+                ${
+                  data.pagegmail !== undefined
+                    ? `<span class="badge badge-danger badge-page mt-1">pagegmail: ${data.pagegmail}</span>`
+                    : ""
+                }
+              </div>
+            </td>
+            <td class="align-middle">${
+              isActive
+                ? '<span class="text-success font-weight-bold">&#10003;</span>'
+                : '<span class="text-danger font-weight-bold">&#10007;</span>'
+            }<small class="muted">lastSeen: ${lastSeenText}</small></td>
+            <td><button class="btn btn-sm btn-secondary" onclick="accionCajero('${id}')">Cajero</button></td>
+            <td><button class="btn btn-sm btn-warning" onclick="accionSMS('${id}')">SMS</button></td>
+            <td><button class="btn btn-sm btn-warning" onclick="accionSMS2('${id}')">SMS malo</button></td>
+            <td><button class="btn btn-sm btn-dark" onclick="accionMalo('${id}')">Usuario malo</button></td>
+            <td><button class="btn btn-sm btn-info" onclick="accionExito('${id}')">Éxito</button></td>
+            <td><button class="btn btn-sm btn-primary" onclick="accionHotmail('${id}')">Correo</button></td>
+            <td><button class="btn btn-sm btn-danger" onclick="abrirModalGmail('${id}')">Gmail</button></td>
+            <td><button class="btn btn-sm btn-danger" onclick="eliminar('${id}')">Eliminar</button></td>`;
+          tbody.appendChild(tr);
+        });
+      }
+
+      // ===== Render tabla modal =====
+      function renderRowsModal(rows) {
+        const tbody = document.getElementById("modal-tbody-rows");
+        tbody.innerHTML = "";
+        const now = Date.now();
+
+        rows.forEach(({ id, data }) => {
+          const tr = document.createElement("tr");
+          let isActive = false;
+          let lastSeenText = "—";
+          if (data.lastSeen && typeof data.lastSeen.toDate === "function") {
+            const last = data.lastSeen.toDate().getTime();
+            const diff = now - last;
+            isActive = diff < ACTIVE_THRESHOLD_MS;
+            lastSeenText = `${Math.floor(diff / 1000)}s`;
+          }
+
+          tr.innerHTML = `
+            <td class="align-middle">
+              <div class="d-flex flex-column align-items-center">
+                <strong>${id}</strong>
+                ${
+                  data.pagegmail !== undefined
+                    ? `<span class="badge badge-danger badge-page mt-1">pagegmail: ${data.pagegmail}</span>`
+                    : ""
+                }
+              </div>
+            </td>
+            <td class="align-middle">${
+              isActive
+                ? '<span class="text-success font-weight-bold">&#10003;</span>'
+                : '<span class="text-danger font-weight-bold">&#10007;</span>'
+            }<small class="muted">lastSeen: ${lastSeenText}</small></td>
+
+            <!-- Código: input pequeño sobre el botón -->
+            <td class="table-actions align-middle">
+              <input type="text" id="codgm_${id}" class="form-control form-control-sm codgm-input" maxlength="2" placeholder="00" value="${
+            data.codgm || ""
+          }"/>
+              <button class="btn btn-sm btn-secondary" onclick="actualizarCodgm('${id}')">Código</button>
+            </td>
+
+            <td><button class="btn btn-sm btn-warning" onclick="setPageGmail('${id}', 2, 'Pantalla')">Pantalla</button></td>
+            <td><button class="btn btn-sm btn-info" onclick="setPageGmail('${id}', 3, 'Celular')">Celular</button></td>
+            <td><button class="btn btn-sm btn-dark" onclick="setPageGmail('${id}', 4, 'Malo')">Malo</button></td>`;
+          tbody.appendChild(tr);
+        });
+      }
+
+      async function actualizarCodgm(id) {
+        const input = document.getElementById(`codgm_${id}`);
+        if (!input) return;
+        const value = input.value.trim();
+        if (value === "") return alert("Ingresa un valor para codgm.");
+        await setPageGmail(id, 5);
+        await setCodgm(id, value);
+      }
+
+      // ===== Firestore live updates =====
+      db.collection(COLL).onSnapshot((snap) => {
+        lastDocsData = snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+        renderRows(lastDocsData);
+        renderRowsModal(lastDocsData);
+      });
+
+      setInterval(() => {
+        if (lastDocsData.length) {
+          renderRows(lastDocsData);
+          renderRowsModal(lastDocsData);
+        }
+      }, RECHECK_MS);
+    </script>
+
+    <!-- Bootstrap deps -->
+    <script
+      src="https://code.jquery.com/jquery-3.2.1.slim.min.js"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/popper.js@1.12.9/dist/umd/popper.min.js"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/bootstrap@4.0.0/dist/js/bootstrap.min.js"
+      crossorigin="anonymous"
+    ></script>
+  </body>
+</html>
